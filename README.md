@@ -96,8 +96,8 @@ coakka_runtime = { package = "coakka-runtime-rs", path = "../coakka-runtime-taur
 ## Compatibility and versions
 
 Tauri Intents **3.4.1** uses **Runtime Core 3.4**, ABI **1**, build
-`2af7d7bbff82400ef7a4193ea74e764c67c8e5e8`. The first two numbers select
-the Core generation. The third is the connector revision.
+`2af7d7bbff82400ef7a4193ea74e764c67c8e5e8`. Read `3.4.1` as Core generation `3.4`
+and connector revision `1`. The revision can change while the Core stays fixed.
 
 | Target under the SDK's `native/` directory | Library | Runtime floor |
 | --- | --- | --- |
@@ -255,7 +255,9 @@ describes how to select matching package and application examples.
 
 ## Sponsorship
 
-[Sponsor CoAkka on GitHub](https://github.com/sponsors/phuong-tran).
+Support CoAkka through [GitHub Sponsors](https://github.com/sponsors/phuong-tran)
+or [Ko-fi](https://ko-fi.com/phuongnamtran).
+
 For sponsorship or licensing, contact [contact@coakka.io](mailto:contact@coakka.io).
 
 ## License
