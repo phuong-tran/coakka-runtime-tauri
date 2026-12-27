@@ -4,11 +4,11 @@
 
 **Your work. Your language. Connected.**
 
-CoAkka Tauri Intents (`coakka-tauri-intents`) lets a Tauri 2 WebView
+CoAkka Runtime for Tauri 3.4.2 lets a Tauri 2 WebView
 ask a named service for a JSON reply. Your Rust command authorizes the
 caller. CoAkka Runtime routes the request and matches the reply.
 
-[CoAkka Portal](https://coakka.io) · [Benchmarks](https://github.com/phuong-tran/coakka-publish/blob/main/coakka-runtime/benchmark/README.md) · [Replay guide](https://github.com/phuong-tran/coakka-publish/blob/main/docs/pi5-benchmark-quickstart.md)
+[CoAkka Portal](https://coakka.io) · [Source code](https://github.com/phuong-tran/coakka-runtime-tauri) · [Benchmarks](https://github.com/phuong-tran/coakka-publish/blob/main/coakka-runtime/benchmark/README.md) · [Replay guide](https://github.com/phuong-tran/coakka-publish/blob/main/docs/pi5-benchmark-quickstart.md)
 
 [CoAkka HTTP Runtime](https://github.com/phuong-tran/coakka-publish/tree/main/coakka-http-runtime) serves HTTP APIs and web content.
 [CoAkka Logger](https://github.com/phuong-tran/coakka-samples/blob/main/docs/coakka-logger/README.md) provides bounded application logging.
@@ -47,59 +47,99 @@ can record its outcome. Each product works independently.
 
 ## Install and quickstart
 
-Version **3.4.1** contains two source packages. Keep `tauri-intents/` and
-`rust/` together. Both use Cargo paths and have `publish = false`.
-Download [Runtime Core 3.4](https://github.com/phuong-tran/coakka-publish/tree/main/coakka-runtime/native/releases/3.4%2B2af7d7bbff82400ef7a4193ea74e764c67c8e5e8)
-separately. GitHub's source downloads contain the same sources as the
-checkout. The optional combined archive named
-`coakka-runtime-tauri-intents-3.4.1-source.tar.gz` has its own layout,
-native libraries and deployment instructions.
+Use Rust 1.77.2 or newer. This example runs the Rust side of a Tauri
+command from a terminal without opening a window. Your desktop app
+supplies Tauri and the WebView.
 
-Start with the [Rust command example](tauri-intents/examples/intent_command.rs).
-It runs the adapter and Core from a terminal without opening a window.
-Use Rust 1.77.2 or newer. If macOS rejects an unsigned executable with
-Rust 1.77.2, use Rust 1.95.0 and a fresh build directory.
-
-On Apple silicon, save `coakka-runtime-native-v2-3.4.tar.gz` from the
-linked release in a new `$HOME/coakka-sdk` directory. Run these commands
-from this repository's root. Stop if the checksum fails.
+Cargo installs the matching Core library through the Rust connector.
+Use the MSVC toolchain on Windows. No separate SDK download is required.
 
 ```sh
-set -eu
-sdk="$HOME/coakka-sdk"
-archive="$sdk/coakka-runtime-native-v2-3.4.tar.gz"
-sha=79e06520d250fb234ee3d8dc6413b65d10649dddf54840b55e13045a15395d0a
-printf '%s  %s\n' "$sha" "$archive" | shasum -a 256 -c -
-tar -xzf "$archive" -C "$sdk"
-export COAKKA_RUNTIME_LIB="$sdk/coakka-runtime-native-v2-3.4/native/macos-aarch64/libcoakka_runtime_v2.dylib"
-export CARGO_TARGET_DIR="$HOME/coakka-tauri-target"
-cargo build --release --locked --manifest-path tauri-intents/Cargo.toml --example intent_command
-"$CARGO_TARGET_DIR/release/examples/intent_command"
+cargo new --bin intent_command
+cd intent_command
+cargo add coakka-runtime-tauri@=3.4.2
+cargo add coakka-runtime-rust@=3.4.2 --rename coakka_runtime
+cargo add serde_json@=1.0.151
 ```
 
-The example registers `installed.intent.echo`, sends JSON and checks the
-returned ID, payload and message type. It prints `CoAkka installed intent ok`
-with the Core revision and ABI, then drops the dispatcher and exits.
-On other platforms, set `COAKKA_RUNTIME_LIB` to the absolute path of
-the matching file below. On Windows, run `intent_command.exe`.
+The adapter uses `coakka-runtime-rust` 3.4.2. Add it directly to your
+application so you can construct `ConnectorStartSpec` using the same
+Rust types as the dispatcher. Replace `src/main.rs` with the packaged
+`intent_command` example.
 
-For an application next to this checkout, add both paths to the Rust
-project's `Cargo.toml`. This lets the app construct `ConnectorStartSpec`
-using the same types as the adapter.
+```rust
+use coakka_runtime::{ConnectorStartSpec, RouteSpec, TcpConnectionMode};
+use coakka_tauri_intents::{
+    coakka_ask_intent_command, IntentEnvelope, IntentPayloadIdentity, RuntimeIntentDispatcher,
+};
+use serde_json::json;
+use std::collections::HashMap;
 
-```toml
-[dependencies]
-coakka-tauri-intents = { path = "../coakka-runtime-tauri/tauri-intents" }
-coakka_runtime = { package = "coakka-runtime-rs", path = "../coakka-runtime-tauri/rust" }
+fn main() {
+    let target = "installed.intent.echo";
+    let mut spec = ConnectorStartSpec::new("installed-intent", "installed-intent-node");
+    spec.routes = vec![RouteSpec::single_local(target, "127.0.0.1", 19411)];
+    let dispatcher = RuntimeIntentDispatcher::start(spec).expect("start installed dispatcher");
+    let info = dispatcher.runtime_info().unwrap();
+    assert_eq!(info.abi_version, 1);
+    assert_eq!(info.git_commit, "2af7d7bbff82400ef7a4193ea74e764c67c8e5e8");
+    let startup = dispatcher.runtime_startup_config().unwrap();
+    assert_eq!(startup.execution.requested_policy, 0);
+    assert_eq!(startup.connection.mode, TcpConnectionMode::MULTIPLEXING);
+    assert_eq!(startup.connection.explicitly_configured_fields, 0);
+    let delivery = dispatcher.runtime_delivery_config().unwrap();
+    assert!(delivery.compiled);
+    assert_eq!((delivery.request_mode, delivery.response_mode), (2, 2));
+    assert_eq!(
+        (
+            delivery.remote_batch_max_calls,
+            delivery.slot_capacity,
+            delivery.byte_capacity
+        ),
+        (8, 16, 4 * 1024 * 1024)
+    );
+    dispatcher
+        .register_json_handler(target, |request| {
+            Ok(json!({"operation": request.operation, "echo": request.payload}))
+        })
+        .unwrap();
+    let result = coakka_ask_intent_command(
+        &dispatcher,
+        IntentEnvelope {
+            intent_id: "installed-1".into(),
+            source: "installed-ui".into(),
+            target: target.into(),
+            operation: "echo".into(),
+            payload: json!({"message":"installed-Unicode"}),
+            payload_identity: IntentPayloadIdentity::json("installed.echo.v1", 1),
+            timeout_ms: Some(2_000),
+            headers: HashMap::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(result.intent_id, "installed-1");
+    assert_eq!(result.payload["operation"], "echo");
+    assert_eq!(result.payload["echo"]["message"], "installed-Unicode");
+    assert_eq!(result.runtime.message_type, "installed.echo.v1");
+    println!(
+        "CoAkka installed intent ok Core={} ABI={} AUTO=0 MULTIPLEX=3 owned=2/2",
+        info.git_commit, info.abi_version
+    );
+}
 ```
+
+Run `cargo run --locked`. The program registers `installed.intent.echo`,
+sends JSON and checks the returned ID, payload and message type. It prints
+`CoAkka installed intent ok` with the Core revision and ABI, then drops
+the dispatcher and exits.
 
 ## Compatibility and versions
 
-Tauri Intents **3.4.1** uses **Runtime Core 3.4**, ABI **1**, build
-`2af7d7bbff82400ef7a4193ea74e764c67c8e5e8`. Read `3.4.1` as Core generation `3.4`
-and connector revision `1`. The revision can change while the Core stays fixed.
+Tauri Intents **3.4.2** uses **Runtime Core 3.4**, ABI **1**, build
+`2af7d7bbff82400ef7a4193ea74e764c67c8e5e8`. Read `3.4.2` as Core generation `3.4`
+and adapter revision `2`. The matching Rust connector is pinned to `3.4.2`.
 
-| Target under the SDK's `native/` directory | Library | Runtime floor |
+| Target under `native/` | Library | Runtime floor |
 | --- | --- | --- |
 | linux-aarch64, linux-x86_64 | libcoakka_runtime_v2.so | glibc 2.36 |
 | macos-aarch64 | libcoakka_runtime_v2.dylib | macOS 13 |
@@ -115,12 +155,19 @@ WebView can require a newer toolchain.
 
 ## Upgrade or migrate
 
-Update both source directories together and install the matching SDK.
-Run `cargo check` in your app and commit its updated `Cargo.lock`.
-Keep the Rust imports `coakka_tauri_intents` and `coakka_runtime`.
-The standalone `coakka-runtime-rust` crate has a different Cargo
-package identity. Passing its types to this path adapter can produce type
-mismatches even when the versions agree.
+If you installed the [GitHub source pair](https://github.com/phuong-tran/coakka-runtime-tauri),
+replace both path dependencies in `Cargo.toml` together. Use these
+entries under `[dependencies]` for the registry packages.
+
+```toml
+coakka-runtime-tauri = "=3.4.2"
+coakka_runtime = { package = "coakka-runtime-rust", version = "=3.4.2" }
+```
+
+Keep the imports `coakka_tauri_intents` and `coakka_runtime`. The older
+path packages `coakka-tauri-intents` and `coakka-runtime-rs` have
+different Cargo identities. Mixing the path and registry connectors can
+cause type errors even at the same version. Run `cargo check` and commit the updated `Cargo.lock`.
 
 ## Features and guides
 
@@ -129,8 +176,8 @@ mismatches even when the versions agree.
 The application registers and authorizes a Tauri command such as
 `coakka_ask_intent`. Its Rust handler admits a bounded number of operations
 and calls the synchronous `coakka_ask_intent_command` on a blocking executor.
-See the [command implementation](tauri-intents/src/lib.rs) and
-[working handler](tauri-intents/examples/intent_command.rs).
+See the [command implementation](https://github.com/phuong-tran/coakka-runtime-tauri/blob/781a10752734d51f318043ee39529c727a48009d/tauri-intents/src/lib.rs) and
+[working handler](https://github.com/phuong-tran/coakka-runtime-tauri/blob/781a10752734d51f318043ee39529c727a48009d/tauri-intents/examples/intent_command.rs).
 
 After registering the echo target from the quickstart and granting command
 access to a trusted window, run this code in that window.
@@ -236,8 +283,10 @@ A reply can reach Rust after the original window has disappeared.
 
 ## Deployment
 
-Bundle the selected library with your desktop app and keep its license
-files. For a framework resource directory, resolve the exact library path
+For a standalone desktop bundle, copy the native library from the
+[Rust connector build output](https://github.com/phuong-tran/coakka-runtime-rust#deployment).
+Preserve the `native/<target>/<library>` layout beside the executable
+and include its license and notices. For a framework resource directory, resolve the exact library path
 in trusted Rust code, call `RuntimeHost::start_with_runtime_lib` and pass
 that host to `RuntimeIntentDispatcher::new`. Your app owns signing,
 installer tests and WebView permissions. Keep desktop integrations
@@ -255,9 +304,7 @@ describes how to select matching package and application examples.
 
 ## Sponsorship
 
-Support CoAkka through [GitHub Sponsors](https://github.com/sponsors/phuong-tran)
-or [Ko-fi](https://ko-fi.com/phuongnamtran).
-
+[GitHub Sponsors](https://github.com/sponsors/phuong-tran) or [Ko-fi](https://ko-fi.com/phuongnamtran).
 For sponsorship or licensing, contact [contact@coakka.io](mailto:contact@coakka.io).
 
 ## License
@@ -265,8 +312,8 @@ For sponsorship or licensing, contact [contact@coakka.io](mailto:contact@coakka.
 **Free for application use, including commercial and production use.**
 
 The adapter, paired Rust connector and example use the
-[Apache License, Version 2.0](LICENSE). The separate native SDK uses the
-[CoAkka Native Artifact License 1.2](NATIVE-LICENSE.md).
+[Apache License, Version 2.0](https://github.com/phuong-tran/coakka-runtime-tauri/blob/main/LICENSE). The bundled native library uses the
+[CoAkka Native Artifact License 1.2](https://github.com/phuong-tran/coakka-runtime-tauri/blob/main/NATIVE-LICENSE.md).
 Its terms permit ordinary application and SaaS use. Selling or offering
 CoAkka itself as a managed runtime or infrastructure requires a separate
-agreement. See the [file-scope map](PACKAGE-LICENSE.md) and [NOTICE](NOTICE).
+agreement. See the [file-scope map](https://github.com/phuong-tran/coakka-runtime-tauri/blob/main/PACKAGE-LICENSE.md) and [NOTICE](https://github.com/phuong-tran/coakka-runtime-tauri/blob/main/NOTICE).
