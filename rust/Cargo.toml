@@ -1,0 +1,26 @@
+[package]
+name = "coakka-runtime-rs"
+version = "3.4.1"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+description = "Rust connector for the polyglot CoAkka runtime ecosystem"
+license = "Apache-2.0"
+readme = "../README.md"
+repository = "https://github.com/phuong-tran/coakka-runtime-tauri"
+documentation = "https://github.com/phuong-tran/coakka-runtime-tauri#readme"
+homepage = "https://coakka.io"
+keywords = ["coakka", "runtime", "ffi", "request-reply"]
+categories = ["api-bindings"]
+
+[lib]
+name = "coakka_runtime"
+path = "src/lib.rs"
+
+[[bin]]
+name = "coakka-rust-smoke"
+path = "src/bin/smoke.rs"
+
+[[bin]]
+name = "coakka-rust-transport-smoke"
+path = "src/bin/transport_smoke.rs"
